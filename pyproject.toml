@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "darwin-shell"
+version = "0.1.0"
+description = "Reusable Bash mechanics: logging, locking, scheduling, checkpoints and notification plumbing"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+"Chinese Documentation" = "https://github.com/darwinalpha/darwin-shell/blob/main/README.cn.md"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+darwin-sh = "darwin_shell.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+darwin_shell = ["share/*.sh", "share/locale/*.sh"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"

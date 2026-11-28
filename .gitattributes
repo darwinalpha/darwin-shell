@@ -1,0 +1,8 @@
+# Keep all text files normalized to LF in the repository and on checkout.
+* text=auto eol=lf
+
+# Make the intent explicit for the file types this project ships.
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
