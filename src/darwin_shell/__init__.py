@@ -26,6 +26,7 @@ MODULES = (
     "checkpoint",
     "stats",
     "notify",
+    "queue",
 )
 
 

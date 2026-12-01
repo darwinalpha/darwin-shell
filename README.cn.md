@@ -93,6 +93,7 @@ printf 'target=%s\n' "$TARGET"
 | `checkpoint.sh` | 四态标记与可配置布局 | `configure`、`path`、`state`、`mark`、`read`、`clear` |
 | `stats.sh` | 计数器、列表、消息、跨进程汇总、JSON 导出 | `init`、`record`、`result`、`flush`、`merge`、`dump_json` |
 | `notify.sh` | 数据驱动排版与可插拔传输 | `configure`、`render`、`send`、`from_result`、`transport::register` |
+| `queue.sh` | 文件支持的任务队列（pending/leased/done/failed） | `init`、`push`、`lease`、`ack`、`fail`、`count`、`prune` |
 
 完整签名可用 `dsh::<模块>::<动词> --help` 查看。
 

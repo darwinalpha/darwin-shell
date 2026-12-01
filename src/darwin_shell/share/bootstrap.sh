@@ -51,7 +51,7 @@ dsh::use() {
   _dsh_private_bootstrap_ensure_dir || return $?
   for module in "$@"; do
     case "$module" in
-      i18n|core|env|terminal|log|cli|file|json|datetime|lock|process|sched|checkpoint|stats|notify) ;;
+      i18n|core|env|terminal|log|cli|file|json|datetime|lock|process|sched|checkpoint|stats|notify|queue) ;;
       *)
         printf 'dsh: unknown module: %s\n' "$module" >&2
         return 2

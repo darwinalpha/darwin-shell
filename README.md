@@ -108,6 +108,7 @@ traps or global counters.
 | `checkpoint.sh` | four-state markers with configurable layout | `configure`, `path`, `state`, `mark`, `read`, `clear` |
 | `stats.sh` | counters, lists, messages, cross-process merge, JSON export | `init`, `record`, `result`, `flush`, `merge`, `dump_json` |
 | `notify.sh` | data-driven rendering and pluggable transports | `configure`, `render`, `send`, `from_result`, `transport::register` |
+| `queue.sh` | file-backed job queue (pending/leased/done/failed) | `init`, `push`, `lease`, `ack`, `fail`, `count`, `prune` |
 
 Full function signatures are available with `dsh::<module>::<verb> --help`.
 
