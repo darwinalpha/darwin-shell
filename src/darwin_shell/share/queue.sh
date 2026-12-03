@@ -7,6 +7,7 @@
 # Layout: <dir>/{pending,leased,done,failed}/<id>.json
 #   push   : write payload atomically into pending
 #   lease  : atomically move one pending job into leased, print/return its id
+#   reap   : stale leased -> pending (crashed consumer recovery)
 #   ack    : leased -> done
 #   fail   : leased -> failed
 #   count  : print per-state counts
@@ -64,6 +65,11 @@ _dsh_private_queue_help() {
       dsh::i18n::t 'Usage: dsh::queue::lease <dir> [--into VAR]'
       printf '\n'
       dsh::i18n::t 'Atomically claim one pending job into leased; print/return its id.'
+      ;;
+    reap)
+      dsh::i18n::t 'Usage: dsh::queue::reap <dir> [--age-minutes N]'
+      printf '\n'
+      dsh::i18n::t 'Return leases older than N minutes (N >= 1) to pending; print the count.'
       ;;
     ack)
       dsh::i18n::t 'Usage: dsh::queue::ack <dir> <id>'
@@ -205,6 +211,9 @@ dsh::queue::lease() {
     [[ -f "$f" ]] || continue
     id="${f##*/}"; id="${id%.json}"
     if mv -f -- "$f" "${dir}/leased/${id}.json" 2>/dev/null; then
+      # mv preserves the producer's mtime; stamp the lease now so reap's age
+      # measures time since the claim, not time since the push.
+      touch -- "${dir}/leased/${id}.json" 2>/dev/null || true
       if [[ -n "$into" ]]; then
         local -n _dsh_private_queue_ref="$into"
         _dsh_private_queue_ref="$id"
@@ -215,6 +224,58 @@ dsh::queue::lease() {
     fi
   done
   return 1
+}
+
+# Public: reclaim leases that have aged out. A consumer that crashes between
+# lease and ack leaves its job in leased/ forever (there is no broker to
+# notice); the next sweep moves it back to pending so another consumer can
+# pick it up. Age is the leased file's mtime, refreshed by lease at claim
+# time. Payload bytes are untouched; only the state directory changes.
+#
+# Prints the number of reclaimed jobs (0 when there are none). Callers must
+# make their job handling idempotent: a slow consumer whose lease expired
+# may still call ack/fail later, which then fails harmlessly.
+dsh::queue::reap() {
+  if [[ "${1:-}" == "--help" ]]; then
+    _dsh_private_queue_help reap
+    return $?
+  fi
+  if (( $# < 1 )) || (( $# > 3 )); then
+    dsh::core::fail "$DSH_RC_USAGE" 'dsh::queue::reap: expected <dir> [--age-minutes N]'
+    return $?
+  fi
+  local dir="$1" age="${DSH_QUEUE_LEASE_MINUTES:-15}" f id reaped=0
+  shift
+  while (( $# )); do
+    case "$1" in
+      --age-minutes)
+        # find -mmin +0 also matches a just-claimed lease on some platforms;
+        # require at least one minute so a live consumer is never stolen from.
+        if (( $# < 2 )) || [[ ! "$2" =~ ^[0-9]+$ ]] || (( $2 < 1 )); then
+          dsh::core::fail "$DSH_RC_USAGE" \
+            'dsh::queue: --age-minutes requires a positive integer'
+          return $?
+        fi
+        age="$2"; shift 2
+        ;;
+      *)
+        dsh::core::fail "$DSH_RC_USAGE" "dsh::queue: unknown option: $1"
+        return $?
+        ;;
+    esac
+  done
+  [[ -d "$dir/leased" ]] || { printf '0\n'; return 0; }
+  while IFS= read -r -d '' f; do
+    id="${f##*/}"; id="${id%.json}"
+    _dsh_private_queue_safe_id "$id" || continue
+    [[ -e "$dir/pending/$id.json" ]] && continue
+    if mv -f -- "$f" "$dir/pending/$id.json" 2>/dev/null; then
+      reaped=$((reaped + 1))
+    fi
+  done < <(find "$dir/leased" -maxdepth 1 -type f -name '*.json' \
+             -mmin "+${age}" -print0 2>/dev/null)
+  printf '%s\n' "$reaped"
+  return 0
 }
 
 # Local safe-variable check, mirroring stats/lock to avoid a cross-module

@@ -158,3 +158,96 @@ def test_count_all_states_and_prune(tmp_path: Path) -> None:
     # On platforms without GNU touch -d the old-file setup is skipped; accept
     # either 0 or 1 pruned, but the in-flight pending job must survive.
     assert "after=pending=1," in r.stdout
+
+
+def _age(path: Path, seconds: int) -> None:
+    """Backdate a file's mtime without depending on GNU touch."""
+    old = os.path.getmtime(path) - seconds
+    os.utime(path, (old, old))
+
+
+def test_reap_recovers_stale_lease_with_payload_intact(tmp_path: Path) -> None:
+    queue = tmp_path / "q"
+    payload = {"task": "unit-a", "rows": 7}
+    src = tmp_path / "payload.json"
+    src.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
+    load = _load(queue) + (
+        "dsh::queue::init \"$Q\" && "
+        f"dsh::queue::push \"$Q\" a {_posix_path(src)} && "
+        'echo "{}" | dsh::queue::push "$Q" b && '
+        'dsh::queue::lease "$Q" --into ID1 >/dev/null && '
+        'dsh::queue::lease "$Q" --into ID2 >/dev/null && '
+        'echo "aged=$ID1"'
+    )
+    r = _bash(load)
+    assert r.returncode == 0, r.stderr
+    aged = r.stdout.strip().split("aged=")[-1]
+    assert aged in {"a", "b"}
+    _age(queue / "leased" / f"{aged}.json", 3600)
+
+    r = _bash(_load(queue) + (
+        'echo "reaped=$(dsh::queue::reap "$Q" --age-minutes 5)"; '
+        'dsh::queue::lease "$Q" --into AGAIN >/dev/null; '
+        'echo "counts=$(dsh::queue::count "$Q" | tr "\n" ",")"; '
+        'echo "again=$AGAIN"'
+    ))
+    assert r.returncode == 0, r.stderr
+    assert "reaped=1" in r.stdout
+    assert "pending=0,leased=2" in r.stdout
+    assert f"again={aged}" in r.stdout
+    assert json.loads(
+        (queue / "leased" / f"{aged}.json").read_text(encoding="utf-8")
+    ) == payload
+
+
+def test_reap_keeps_fresh_leases_and_pending(tmp_path: Path) -> None:
+    queue = tmp_path / "q"
+    r = _bash(_load(queue) + (
+        "dsh::queue::init \"$Q\" && "
+        'echo "{}" | dsh::queue::push "$Q" pending-old && '
+        'echo "{}" | dsh::queue::push "$Q" leased-fresh && '
+        'dsh::queue::lease "$Q" --into ID >/dev/null && '
+        'echo "id=$ID"'
+    ))
+    assert r.returncode == 0, r.stderr
+    _age(queue / "pending" / "pending-old.json", 86400)
+    r = _bash(_load(queue) + (
+        'echo "reaped=$(dsh::queue::reap "$Q" --age-minutes 5)"; '
+        'echo "counts=$(dsh::queue::count "$Q" | tr "\n" ",")"'
+    ))
+    assert r.returncode == 0, r.stderr
+    assert "reaped=0" in r.stdout
+    assert "pending=1,leased=1" in r.stdout
+
+
+def test_lease_stamps_lease_time_not_push_time(tmp_path: Path) -> None:
+    """An old payload must not look stale immediately after being claimed."""
+    queue = tmp_path / "q"
+    r = _bash(_load(queue) + (
+        "dsh::queue::init \"$Q\" && "
+        'echo "{}" | dsh::queue::push "$Q" timed'
+    ))
+    assert r.returncode == 0, r.stderr
+    _age(queue / "pending" / "timed.json", 86400)
+    r = _bash(_load(queue) + (
+        'dsh::queue::lease "$Q" --into ID >/dev/null && '
+        'echo "fresh=$(dsh::queue::reap "$Q" --age-minutes 5)"'
+    ))
+    assert r.returncode == 0, r.stderr
+    assert "fresh=0" in r.stdout, "lease did not reset the age clock"
+    _age(queue / "leased" / "timed.json", 86400)
+    r = _bash(_load(queue) + (
+        'echo "stale=$(dsh::queue::reap "$Q" --age-minutes 5)"; '
+        'echo "counts=$(dsh::queue::count "$Q" | tr "\n" ",")"'
+    ))
+    assert r.returncode == 0, r.stderr
+    assert "stale=1" in r.stdout
+    assert "pending=1,leased=0" in r.stdout
+
+
+def test_reap_rejects_bad_age(tmp_path: Path) -> None:
+    r = _bash(_load(tmp_path / "q") + (
+        'dsh::queue::reap "$Q" --age-minutes nope >/dev/null 2>&1; '
+        'echo "rc=$?"'
+    ))
+    assert "rc=2" in r.stdout
