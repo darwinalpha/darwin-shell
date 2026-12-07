@@ -57,6 +57,11 @@ Handler = Callable[[str], str]
 
 POLL_SECONDS = 0.01
 
+#: How many answered responses are kept on disk. The client no longer deletes
+#: them (an `rm` per request is a process spawn on the caller's critical path);
+#: the server prunes here instead, where unlinking is a syscall, not a fork.
+RESPONSE_RETENTION = 100
+
 
 def load_handler(spec: str) -> Handler:
     """Import ``module:function`` and hand back the callable."""
@@ -116,6 +121,7 @@ def serve(
     last_activity = started
     served = 0
     reason = "idle-timeout"
+    answered: list[str] = []
 
     def _terminate(_signum: int, _frame: object) -> None:
         raise KeyboardInterrupt
@@ -164,6 +170,17 @@ def serve(
             if error:
                 _write_atomic(res_dir / f"{request.stem}.err", error)
             request.unlink()
+
+            # Retention instead of deletion-by-client: ids are monotonic, so
+            # the oldest entry is simply the one that fell out of the window.
+            answered.append(request.stem)
+            while len(answered) > RESPONSE_RETENTION:
+                stale = answered.pop(0)
+                for suffix in (".res", ".err"):
+                    try:
+                        (res_dir / f"{stale}{suffix}").unlink()
+                    except OSError:
+                        pass
 
             served += 1
             last_activity = time.monotonic()

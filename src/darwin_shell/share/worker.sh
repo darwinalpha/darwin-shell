@@ -79,7 +79,9 @@ dsh::worker::alive() {
   [ -n "$dir" ] || { printf 'dsh::worker::alive: missing --dir\n' >&2; return 2; }
   base="$(_dsh_private_worker_dir "$name" "$dir")"
   [ -f "$base/ready" ] || return 1
-  pid="$(cat "$base/pid" 2>/dev/null || printf '')"
+  # $(<file) is a bash builtin: reading the pid must not spawn `cat`.
+  pid=""
+  [ -f "$base/pid" ] && pid="$(<"$base/pid")"
   [ -n "$pid" ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
   return 0
@@ -191,12 +193,13 @@ dsh::worker::request() {
   while :; do
     if [ -f "$res" ]; then
       if [ -f "$err" ]; then
-        local msg; msg="$(cat "$err" 2>/dev/null)"
+        local msg; msg="$(<"$err")"
         printf 'dsh::worker::request: %s handler error: %s\n' "$name" "$msg" >&2
         return 8
       fi
-      local response; response="$(cat "$res" 2>/dev/null)"
-      rm -f "$res" "$err"
+      # Read only: the server owns retention (RESPONSE_RETENTION). Deleting
+      # here cost a process spawn per request on the caller's critical path.
+      local response; response="$(<"$res")"
       if [ -n "$into" ]; then
         printf -v "$into" '%s' "$response"
       else
@@ -204,7 +207,9 @@ dsh::worker::request() {
       fi
       return 0
     fi
-    if ! kill -0 "$(cat "$base/pid" 2>/dev/null || printf 0)" 2>/dev/null; then
+    pid=""
+    [ -f "$base/pid" ] && pid="$(<"$base/pid")"
+    if ! kill -0 "${pid:-0}" 2>/dev/null; then
       printf 'dsh::worker::request: %s died while serving %s\n' "$name" "$id" >&2
       return 9
     fi
@@ -235,7 +240,8 @@ dsh::worker::stop() {
   local base; base="$(_dsh_private_worker_dir "$name" "$dir")"
   [ -d "$base" ] || return 0
   : > "$base/stop"
-  local pid; pid="$(cat "$base/pid" 2>/dev/null || printf '')"
+  local pid=""
+  [ -f "$base/pid" ] && pid="$(<"$base/pid")"
   local deadline=$(( $(date +%s) + wait ))
   if [ -n "$pid" ]; then
     while [ "$(date +%s)" -lt "$deadline" ] && kill -0 "$pid" 2>/dev/null; do

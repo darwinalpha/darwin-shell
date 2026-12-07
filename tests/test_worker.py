@@ -92,6 +92,64 @@ def test_handler_failure_is_reported_without_killing_the_worker(tmp_path: Path):
             proc.kill()
 
 
+def test_responses_are_retained_not_deleted_by_the_client(tmp_path: Path):
+    """The client only reads; the server keeps the last N responses.
+
+    Deleting from the client cost a process spawn per request on the caller's
+    critical path -- measurable on Windows, pointless anywhere.
+    """
+    from darwin_shell.worker_server import RESPONSE_RETENTION
+
+    proc = _server(tmp_path, "r", "handlers:echo", "--idle-timeout", "60")
+    try:
+        assert _wait_for(tmp_path / "r" / "ready"), proc.stderr.read()
+        total = RESPONSE_RETENTION + 3
+        for index in range(total):
+            response = _request(tmp_path, "r", f"{index:06d}", f"p{index}")
+            assert _wait_for(response, timeout=30), f"no response {index}"
+
+        kept = sorted(p.name for p in (tmp_path / "r" / "res").glob("*.res"))
+        assert len(kept) == RESPONSE_RETENTION
+        # The newest is there, the oldest was pruned by the server.
+        assert f"{total - 1:06d}.res" in kept
+        assert "000000.res" not in kept
+    finally:
+        (tmp_path / "r" / "stop").write_text("", encoding="utf-8")
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # pragma: no cover
+            proc.kill()
+
+
+def test_responses_are_retained_not_deleted_by_the_client(tmp_path: Path):
+    """The client only reads; the server keeps the last N responses.
+
+    Deleting from the client cost a process spawn per request on the caller's
+    critical path -- measurable on Windows, pointless anywhere.
+    """
+    from darwin_shell.worker_server import RESPONSE_RETENTION
+
+    proc = _server(tmp_path, "r", "handlers:echo", "--idle-timeout", "60")
+    try:
+        assert _wait_for(tmp_path / "r" / "ready"), proc.stderr.read()
+        total = RESPONSE_RETENTION + 3
+        for index in range(total):
+            response = _request(tmp_path, "r", f"{index:06d}", f"p{index}")
+            assert _wait_for(response, timeout=30), f"no response {index}"
+
+        kept = sorted(p.name for p in (tmp_path / "r" / "res").glob("*.res"))
+        assert len(kept) == RESPONSE_RETENTION
+        # The newest is there, the oldest was pruned by the server.
+        assert f"{total - 1:06d}.res" in kept
+        assert "000000.res" not in kept
+    finally:
+        (tmp_path / "r" / "stop").write_text("", encoding="utf-8")
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # pragma: no cover
+            proc.kill()
+
+
 def test_max_units_stops_the_server(tmp_path: Path):
     proc = _server(tmp_path, "m", "handlers:echo", "--max-units", "1")
     assert _wait_for(tmp_path / "m" / "ready"), proc.stderr.read()
