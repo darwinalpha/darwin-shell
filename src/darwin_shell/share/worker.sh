@@ -177,14 +177,17 @@ dsh::worker::request() {
   fi
 
   # Nanosecond timestamp as id: sorts by arrival and cannot collide across
-  # concurrent wrappers (per-source serial today, but this costs nothing).
-  local id; id="$(date +%s%N)"
+  # concurrent wrappers. $EPOCHREALTIME is a bash builtin -- forking `date`
+  # here would add ~40 ms per request, and per *poll* if used in the loop.
+  local stamp="${EPOCHREALTIME:-}"
+  local id="${stamp//[^0-9]/}"
   local tmp="$base/req/${id}.req.tmp"
   printf '%s' "$payload" > "$tmp" || return 3
   mv -f "$tmp" "$base/req/${id}.req" || return 3
 
   local res="$base/res/${id}.res" err="$base/res/${id}.err"
-  local deadline=$(( $(date +%s) + timeout ))
+  local deadline=$(( SECONDS + timeout ))
+  local polls=0
   while :; do
     if [ -f "$res" ]; then
       if [ -f "$err" ]; then
@@ -205,11 +208,14 @@ dsh::worker::request() {
       printf 'dsh::worker::request: %s died while serving %s\n' "$name" "$id" >&2
       return 9
     fi
-    if [ "$(date +%s)" -ge "$deadline" ]; then
+    if [ "$SECONDS" -ge "$deadline" ]; then
       printf 'dsh::worker::request: %s timed out after %ss (request %s)\n' "$name" "$timeout" "$id" >&2
       return 7
     fi
-    sleep 0.02
+    # 10 ms on Linux; Git Bash rounds up (~0.15 s), still far below a cold
+    # python start. Poll counter keeps a pathological busy loop out of the way.
+    polls=$((polls + 1))
+    sleep 0.01
   done
 }
 
