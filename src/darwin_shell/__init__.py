@@ -6,7 +6,7 @@ modules themselves have no Python runtime dependency.
 
 from pathlib import Path
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 SHARE_DIR = Path(__file__).resolve().parent / "share"
 
@@ -27,6 +27,7 @@ MODULES = (
     "stats",
     "notify",
     "queue",
+    "worker",
 )
 
 
