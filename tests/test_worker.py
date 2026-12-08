@@ -159,51 +159,52 @@ def test_max_units_stops_the_server(tmp_path: Path):
 
 
 def test_worker_recycles_after_consecutive_failures(tmp_path: Path):
-    """A stuck SDK session must not write hundreds of fail. records."""
+    """--fail-codes owns failure semantics; the breaker recycles on a streak."""
     proc = _server(
-        tmp_path, "f", "handlers:fail_always", "--max-consecutive-failures", "3"
+        tmp_path, "f", "handlers:code_only",
+        "--max-consecutive-failures", "3", "--fail-codes", "3",
     )
     assert _wait_for(tmp_path / "f" / "ready"), proc.stderr.read()
     for index in range(3):
         response = _request(tmp_path, "f", f"{index:06d}", "3")
         assert _wait_for(response, timeout=30), f"no response {index}"
-        assert response.read_text(encoding="utf-8") == "FAIL\t3"
+        assert response.read_text(encoding="utf-8") == "3"
     assert proc.wait(timeout=15) == 0
     assert (tmp_path / "f" / "exit").read_text(encoding="utf-8").strip() == (
         "max-consecutive-failures"
     )
 
 
-def test_worker_recycles_after_consecutive_failures(tmp_path: Path):
-    """A stuck SDK session must not write hundreds of fail. records."""
+def test_fail_codes_whitelist_does_not_trip_breaker(tmp_path: Path):
+    """A long streak of business codes (5) must not recycle the worker."""
     proc = _server(
-        tmp_path, "f", "handlers:fail_always", "--max-consecutive-failures", "3"
+        tmp_path, "w", "handlers:code_with_line",
+        "--max-consecutive-failures", "3", "--fail-codes", "1,2,3-4,7",
     )
-    assert _wait_for(tmp_path / "f" / "ready"), proc.stderr.read()
-    for index in range(3):
-        response = _request(tmp_path, "f", f"{index:06d}", "3")
+    assert _wait_for(tmp_path / "w" / "ready"), proc.stderr.read()
+    for index in range(5):
+        response = _request(tmp_path, "w", f"{index:06d}", f"line-{index}")
+        assert _wait_for(response, timeout=30), f"no response {index}"
+        assert response.read_text(encoding="utf-8") == f"5\tline-{index}"
+    assert proc.poll() is None, "exit-5 is a normal outcome, not a worker failure"
+    (tmp_path / "w" / "stop").write_text("", encoding="utf-8")
+    assert proc.wait(timeout=15) == 0
+
+
+def test_legacy_fail_prefix_still_works(tmp_path: Path):
+    """Callers that have not migrated keep the old prefix-based breaker."""
+    proc = _server(
+        tmp_path, "l", "handlers:legacy_fail", "--max-consecutive-failures", "2"
+    )
+    assert _wait_for(tmp_path / "l" / "ready"), proc.stderr.read()
+    for index in range(2):
+        response = _request(tmp_path, "l", f"{index:06d}", "3")
         assert _wait_for(response, timeout=30), f"no response {index}"
         assert response.read_text(encoding="utf-8") == "FAIL\t3"
     assert proc.wait(timeout=15) == 0
-    assert (tmp_path / "f" / "exit").read_text(encoding="utf-8").strip() == (
+    assert (tmp_path / "l" / "exit").read_text(encoding="utf-8").strip() == (
         "max-consecutive-failures"
     )
-
-
-def test_on_exit_hook_runs_once(tmp_path: Path):
-    """The teardown hook must run even when the server is stopped by a file."""
-    exit_file = tmp_path / "hook.txt"
-    env = {**os.environ, "PYTHONPATH": str(TESTS), "WORKER_EXIT_FILE": str(exit_file)}
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "darwin_shell.worker_server",
-         "--dir", str(tmp_path), "--name", "x", "--handler", "handlers:echo",
-         "--on-exit", "handlers:note_exit", "--idle-timeout", "60"],
-        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
-    assert _wait_for(tmp_path / "x" / "ready"), proc.stderr.read()
-    (tmp_path / "x" / "stop").write_text("", encoding="utf-8")
-    assert proc.wait(timeout=15) == 0
-    assert exit_file.read_text(encoding="utf-8") == "closed\n"
 
 
 def test_on_exit_hook_runs_once(tmp_path: Path):

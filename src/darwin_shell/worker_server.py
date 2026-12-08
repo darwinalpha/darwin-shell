@@ -30,6 +30,14 @@ response file. That poll costs ~0.1-0.2 s on Git Bash (``sleep`` granularity),
 which is still an order of magnitude cheaper than a cold Python start; on Linux
 the same code polls every 10 ms.
 
+Failure policy
+--------------
+The response's first column is the unit exit code. Pass ``--fail-codes``
+(e.g. ``1,2,3-4,7``) to let the server decide which codes count as failures
+for the consecutive-failure breaker; handlers then return plain
+``<code>[\\t<line>]``. Omitting it keeps the legacy ``FAIL\\t`` prefix for
+callers that have not migrated yet.
+
 Layout::
 
     <dir>/<name>/req/000001.req      request payload (one file, any text)
@@ -78,6 +86,30 @@ def load_handler(spec: str) -> Handler:
     return handler
 
 
+def parse_fail_codes(spec: str | None) -> frozenset[int] | None:
+    """Parse ``--fail-codes`` (``1,2,3-4,7``) into an exit-code set.
+
+    ``None`` means the server was not configured with a failure policy; it
+    then falls back to the legacy ``FAIL\\t`` prefix for callers that have not
+    migrated. An explicit spec (even empty) makes the server the single owner
+    of failure semantics: the response's first column is parsed as an int and
+    looked up in the set.
+    """
+    if spec is None:
+        return None
+    codes: set[int] = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            low, _, high = part.partition("-")
+            codes.update(range(int(low), int(high) + 1))
+        else:
+            codes.add(int(part))
+    return frozenset(codes)
+
+
 def _write_atomic(path: Path, text: str) -> None:
     """tmp + rename: a reader never sees a half-written response."""
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -102,6 +134,7 @@ def serve(
     max_age: float | None = None,
     idle_timeout: float | None = None,
     max_consecutive_failures: int | None = None,
+    fail_codes: frozenset[int] | None = None,
     on_exit: Callable[[], None] | None = None,
 ) -> int:
     """Run the request loop until a stop file, a limit, or idle timeout."""
@@ -185,11 +218,20 @@ def serve(
                     except OSError:
                         pass
 
-            # A handler may mark a unit failure with the ``FAIL\t<code>``
-            # response prefix (the response is still delivered to the client).
-            # Too many in a row usually means the SDK session is stuck: recycle
-            # the process instead of writing hundreds of fail. records.
-            if response.startswith("FAIL\t"):
+            # Failure semantics live here, not in every handler. With
+            # --fail-codes the response's first column is the unit exit code;
+            # without it we keep the legacy ``FAIL\t`` prefix for callers that
+            # have not migrated. Too many in a row usually means the SDK
+            # session is stuck: recycle instead of writing hundreds of fails.
+            if fail_codes is not None:
+                head = response.split("\t", 1)[0].strip()
+                try:
+                    is_failure = int(head) in fail_codes
+                except ValueError:
+                    is_failure = False
+            else:
+                is_failure = response.startswith("FAIL\t")
+            if is_failure:
                 consecutive_failures += 1
             else:
                 consecutive_failures = 0
@@ -232,7 +274,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--idle-timeout", type=float, default=None, help="exit when idle N seconds")
     parser.add_argument("--on-exit", default=None, help="module:function called once before the worker exits")
     parser.add_argument("--max-consecutive-failures", type=int, default=None,
-                        help="recycle after N consecutive FAIL\t responses")
+                        help="recycle after N consecutive failed responses")
+    parser.add_argument("--fail-codes", default=None,
+                        help="comma-separated exit codes that count as failures "
+                             "(e.g. 1,2,3-4,7); omit for legacy FAIL\\t prefix")
     args = parser.parse_args(argv)
 
     handler = load_handler(args.handler)
@@ -245,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         max_age=args.max_age,
         idle_timeout=args.idle_timeout,
         max_consecutive_failures=args.max_consecutive_failures,
+        fail_codes=parse_fail_codes(args.fail_codes),
         on_exit=on_exit,
     )
 

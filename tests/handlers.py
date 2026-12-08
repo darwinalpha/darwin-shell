@@ -28,16 +28,16 @@ def note_exit() -> None:
     Path(os.environ["WORKER_EXIT_FILE"]).write_text("closed\n", encoding="utf-8")
 
 
-def note_exit() -> None:
-    """on_exit hook used by the teardown test."""
-    Path(os.environ["WORKER_EXIT_FILE"]).write_text("closed\n", encoding="utf-8")
+def code_only(payload: str) -> str:
+    """Return a plain exit code; failure policy belongs to --fail-codes."""
+    return payload or "3"
 
 
-def fail_always(payload: str) -> str:
-    """Mark a unit failure the way the fetcher worker does."""
-    return f"FAIL\t{payload or 3}"
+def code_with_line(payload: str) -> str:
+    """A code plus a machine line; the breaker inspects only the first column."""
+    return f"5\t{payload}"
 
 
-def fail_always(payload: str) -> str:
-    """Mark a unit failure the way the fetcher worker does."""
+def legacy_fail(payload: str) -> str:
+    """Pre-migration contract: handler encodes failure as a FAIL\\t prefix."""
     return f"FAIL\t{payload or 3}"
