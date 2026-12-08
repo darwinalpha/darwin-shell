@@ -101,6 +101,8 @@ def serve(
     max_units: int | None = None,
     max_age: float | None = None,
     idle_timeout: float | None = None,
+    max_consecutive_failures: int | None = None,
+    on_exit: Callable[[], None] | None = None,
 ) -> int:
     """Run the request loop until a stop file, a limit, or idle timeout."""
     base = directory / name
@@ -122,6 +124,7 @@ def serve(
     served = 0
     reason = "idle-timeout"
     answered: list[str] = []
+    consecutive_failures = 0
 
     def _terminate(_signum: int, _frame: object) -> None:
         raise KeyboardInterrupt
@@ -182,11 +185,34 @@ def serve(
                     except OSError:
                         pass
 
+            # A handler may mark a unit failure with the ``FAIL\t<code>``
+            # response prefix (the response is still delivered to the client).
+            # Too many in a row usually means the SDK session is stuck: recycle
+            # the process instead of writing hundreds of fail. records.
+            if response.startswith("FAIL\t"):
+                consecutive_failures += 1
+            else:
+                consecutive_failures = 0
+            if (
+                max_consecutive_failures is not None
+                and consecutive_failures >= max_consecutive_failures
+            ):
+                reason = "max-consecutive-failures"
+                break
+
             served += 1
             last_activity = time.monotonic()
     except KeyboardInterrupt:
         reason = "signal"
     finally:
+        # The handler may own long-lived resources (an SDK session, a DB pool).
+        # A worker that lives for 500 units must not leave them open at exit.
+        # Generic hook: the server still knows nothing about the business.
+        if on_exit is not None:
+            try:
+                on_exit()
+            except Exception:  # noqa: BLE001 - teardown must never fail the exit
+                pass
         _write_atomic(base / "exit", f"{reason}\n")
         for leftover in (base / "ready", base / "pid.python"):
             try:
@@ -204,9 +230,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-units", type=int, default=None, help="exit after N requests")
     parser.add_argument("--max-age", type=float, default=None, help="exit after N seconds")
     parser.add_argument("--idle-timeout", type=float, default=None, help="exit when idle N seconds")
+    parser.add_argument("--on-exit", default=None, help="module:function called once before the worker exits")
+    parser.add_argument("--max-consecutive-failures", type=int, default=None,
+                        help="recycle after N consecutive FAIL\t responses")
     args = parser.parse_args(argv)
 
     handler = load_handler(args.handler)
+    on_exit = load_handler(args.on_exit) if args.on_exit else None
     return serve(
         directory=Path(args.dir),
         name=args.name,
@@ -214,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         max_units=args.max_units,
         max_age=args.max_age,
         idle_timeout=args.idle_timeout,
+        max_consecutive_failures=args.max_consecutive_failures,
+        on_exit=on_exit,
     )
 
 

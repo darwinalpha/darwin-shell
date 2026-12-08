@@ -158,6 +158,70 @@ def test_max_units_stops_the_server(tmp_path: Path):
     assert (tmp_path / "m" / "exit").read_text(encoding="utf-8").strip() == "max-units"
 
 
+def test_worker_recycles_after_consecutive_failures(tmp_path: Path):
+    """A stuck SDK session must not write hundreds of fail. records."""
+    proc = _server(
+        tmp_path, "f", "handlers:fail_always", "--max-consecutive-failures", "3"
+    )
+    assert _wait_for(tmp_path / "f" / "ready"), proc.stderr.read()
+    for index in range(3):
+        response = _request(tmp_path, "f", f"{index:06d}", "3")
+        assert _wait_for(response, timeout=30), f"no response {index}"
+        assert response.read_text(encoding="utf-8") == "FAIL\t3"
+    assert proc.wait(timeout=15) == 0
+    assert (tmp_path / "f" / "exit").read_text(encoding="utf-8").strip() == (
+        "max-consecutive-failures"
+    )
+
+
+def test_worker_recycles_after_consecutive_failures(tmp_path: Path):
+    """A stuck SDK session must not write hundreds of fail. records."""
+    proc = _server(
+        tmp_path, "f", "handlers:fail_always", "--max-consecutive-failures", "3"
+    )
+    assert _wait_for(tmp_path / "f" / "ready"), proc.stderr.read()
+    for index in range(3):
+        response = _request(tmp_path, "f", f"{index:06d}", "3")
+        assert _wait_for(response, timeout=30), f"no response {index}"
+        assert response.read_text(encoding="utf-8") == "FAIL\t3"
+    assert proc.wait(timeout=15) == 0
+    assert (tmp_path / "f" / "exit").read_text(encoding="utf-8").strip() == (
+        "max-consecutive-failures"
+    )
+
+
+def test_on_exit_hook_runs_once(tmp_path: Path):
+    """The teardown hook must run even when the server is stopped by a file."""
+    exit_file = tmp_path / "hook.txt"
+    env = {**os.environ, "PYTHONPATH": str(TESTS), "WORKER_EXIT_FILE": str(exit_file)}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "darwin_shell.worker_server",
+         "--dir", str(tmp_path), "--name", "x", "--handler", "handlers:echo",
+         "--on-exit", "handlers:note_exit", "--idle-timeout", "60"],
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    assert _wait_for(tmp_path / "x" / "ready"), proc.stderr.read()
+    (tmp_path / "x" / "stop").write_text("", encoding="utf-8")
+    assert proc.wait(timeout=15) == 0
+    assert exit_file.read_text(encoding="utf-8") == "closed\n"
+
+
+def test_on_exit_hook_runs_once(tmp_path: Path):
+    """The teardown hook must run even when the server is stopped by a file."""
+    exit_file = tmp_path / "hook.txt"
+    env = {**os.environ, "PYTHONPATH": str(TESTS), "WORKER_EXIT_FILE": str(exit_file)}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "darwin_shell.worker_server",
+         "--dir", str(tmp_path), "--name", "x", "--handler", "handlers:echo",
+         "--on-exit", "handlers:note_exit", "--idle-timeout", "60"],
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    assert _wait_for(tmp_path / "x" / "ready"), proc.stderr.read()
+    (tmp_path / "x" / "stop").write_text("", encoding="utf-8")
+    assert proc.wait(timeout=15) == 0
+    assert exit_file.read_text(encoding="utf-8") == "closed\n"
+
+
 def test_bash_client_start_request_stop(tmp_path: Path):
     """The client half: start -> request (twice, one via --into) -> stop."""
     script = f"""
