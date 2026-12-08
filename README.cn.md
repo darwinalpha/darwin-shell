@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-**状态：15 个模块已全部交付，177 项契约测试通过。**
+**状态：17 个模块已全部交付，198 项契约测试通过。**
 
 从 `darwin-fetch` 的 shell 编排层抽取的可复用 Bash 4+ 函数库。它负责机制——加载、错误、i18n、日志、CLI 解析、文件、JSON、日期、锁、进程、调度、断点、统计与通知——并且刻意不了解数据源、标的、交易日历等业务概念。
 
@@ -24,7 +24,7 @@
 
 ```bash
 uv build
-pip install dist/darwin_shell-0.1.0-py3-none-any.whl
+pip install dist/darwin_shell-0.2.0-py3-none-any.whl
 darwin-sh doctor
 ```
 
@@ -43,7 +43,7 @@ dsh::use i18n core log cli
 eval "$(darwin-sh install --dir ~/.local/share/darwin-shell)"
 ```
 
-`darwin-sh lib [模块]` 输出库目录或单个模块路径；`darwin-sh version` 输出版本；`darwin-sh doctor` 检查 bash、模块文件与语言表。
+`darwin-sh lib [模块]` 输出库目录或单个模块路径；`darwin-sh version` 输出版本；`darwin-sh doctor` 检查 bash、模块文件与语言表；`darwin-worker` 启动 `dsh::worker::*` 对接的常驻 worker 服务端。
 
 直接检出仓库也可使用，无需安装：
 
@@ -94,6 +94,7 @@ printf 'target=%s\n' "$TARGET"
 | `stats.sh` | 计数器、列表、消息、跨进程汇总、JSON 导出 | `init`、`record`、`result`、`flush`、`merge`、`dump_json` |
 | `notify.sh` | 数据驱动排版与可插拔传输 | `configure`、`render`、`send`、`from_result`、`transport::register` |
 | `queue.sh` | 文件支持的任务队列（pending/leased/done/failed） | `init`、`push`、`lease`、`reap`、`ack`、`fail`、`count`、`prune` |
+| `worker.sh` | 基于文件 spool 的常驻 worker 客户端 | `start`、`alive`、`request`、`stop`、`base` |
 
 完整签名可用 `dsh::<模块>::<动词> --help` 查看。
 
@@ -125,6 +126,10 @@ printf 'target=%s\n' "$TARGET"
 ### 状态归属
 
 模块状态保存在私有关联数组中。`stats::init` 与 `checkpoint::configure` 必须显式调用；source 时不初始化任何状态。结果通过 `--into VAR` nameref 交回调用方，不依赖全局计数器或 stdout 副作用。
+
+### Worker 响应协议
+
+handler 返回 `<code>` 或 `<code>\t<line>`。服务端把第一列当退出码，按 `--fail-codes` 判断是否计入失败（逗号列表或范围，如 `1,2,3-4,7`）；SKIP/EXISTS 这类业务码不在列表里，不会误触连续失败熔断。省略 `--fail-codes` 时仍识别旧版 `FAIL\t<code>` 前缀，兼容未迁移调用方。客户端原样透传服务端响应。
 
 ### 刻意排除的边界
 

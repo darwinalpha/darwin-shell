@@ -10,7 +10,7 @@ fi
 _dsh_private_bootstrap_sourced=1
 readonly _dsh_private_bootstrap_sourced
 
-DARWIN_SH_VERSION="${DARWIN_SH_VERSION:-0.1.0}"
+DARWIN_SH_VERSION="${DARWIN_SH_VERSION:-0.2.0}"
 declare -gA _dsh_private_bootstrap_loaded=()
 _dsh_private_bootstrap_self="${BASH_SOURCE[0]}"
 _dsh_private_bootstrap_dir=''

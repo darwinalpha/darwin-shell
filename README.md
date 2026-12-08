@@ -2,7 +2,7 @@
 
 English · [简体中文](README.cn.md)
 
-**Status: all 15 modules shipped, 177 contract tests passing.**
+**Status: all 17 modules shipped, 198 contract tests passing.**
 
 A reusable Bash 4+ function library extracted from the shell orchestration
 layer of `darwin-fetch`. It owns mechanics — loading, errors, i18n, logging,
@@ -35,7 +35,7 @@ The resulting rules are strict:
 
 ```bash
 uv build
-pip install dist/darwin_shell-0.1.0-py3-none-any.whl
+pip install dist/darwin_shell-0.2.0-py3-none-any.whl
 darwin-sh doctor
 ```
 
@@ -56,7 +56,8 @@ eval "$(darwin-sh install --dir ~/.local/share/darwin-shell)"
 
 `darwin-sh lib [module]` prints the library directory or one module path.
 `darwin-sh version` prints the version. `darwin-sh doctor` checks bash, module
-files and the locale table.
+files and the locale table. `darwin-worker` starts the resident worker server
+that `dsh::worker::*` talks to.
 
 A repository checkout works without installation:
 
@@ -109,6 +110,7 @@ traps or global counters.
 | `stats.sh` | counters, lists, messages, cross-process merge, JSON export | `init`, `record`, `result`, `flush`, `merge`, `dump_json` |
 | `notify.sh` | data-driven rendering and pluggable transports | `configure`, `render`, `send`, `from_result`, `transport::register` |
 | `queue.sh` | file-backed job queue (pending/leased/done/failed) | `init`, `push`, `lease`, `reap`, `ack`, `fail`, `count`, `prune` |
+| `worker.sh` | resident worker client over a file spool | `start`, `alive`, `request`, `stop`, `base` |
 
 Full function signatures are available with `dsh::<module>::<verb> --help`.
 
@@ -148,6 +150,16 @@ Modules keep state in private associative arrays. `stats::init` and
 `checkpoint::configure` must be called explicitly; nothing is initialised at
 source time. Results are handed back via `--into VAR` namerefs instead of global
 counters or stdout side effects.
+
+### Worker response protocol
+
+A handler returns `<code>` or `<code>\t<line>`. The server reads the first
+column as the exit code and decides whether it counts as a failure using
+`--fail-codes` (comma list plus ranges, e.g. `1,2,3-4,7`); business codes such
+as SKIP/EXISTS stay out of that list and never trip the consecutive-failure
+breaker. When `--fail-codes` is omitted the legacy `FAIL\t<code>` prefix is
+still recognised, so existing callers keep working. The client passes the
+server's response through unchanged.
 
 ### Boundaries deliberately kept out
 

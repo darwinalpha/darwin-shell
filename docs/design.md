@@ -25,7 +25,7 @@ Distribution: **PyPI as the primary channel** (`pip install darwin-shell`, CLI `
 | ShellCheck / shfmt / Bats / ShellSpec | Static analysis + formatting + fast independent Bats tests in CI; stdout reserved for data, stderr for diagnostics | — |
 | setuptools `data-files` / `importlib.resources` / console_scripts | Ship `.sh` files as package data inside the wheel; expose one tiny Python CLI as a path locator | Expecting `pip install` to put arbitrary `.sh` files on PATH by itself |
 
-The decisive packaging insight: a shell library distributed via PyPI does **not** need Python at runtime if the CLI is only used at install/bootstrap time. A project can pin `darwin-shell==0.1.0` in its Python environment, then source a resolved absolute path. In containers where Python already exists (true for `darwin-fetch`), this is free.
+The decisive packaging insight: a shell library distributed via PyPI does **not** need Python at runtime if the CLI is only used at install/bootstrap time. A project can pin `darwin-shell==0.2.0` in its Python environment, then source a resolved absolute path. In containers where Python already exists (true for `darwin-fetch`), this is free.
 
 ## 3. Boundary
 
@@ -195,7 +195,7 @@ Consumer workflow:
 
 ```bash
 # pin alongside the other darwin libraries
-pip install 'darwin-shell==0.1.0'
+pip install 'darwin-shell==0.2.0'
 
 # discover paths / verify environment
 darwin-sh version

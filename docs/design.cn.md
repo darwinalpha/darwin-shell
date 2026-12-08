@@ -25,7 +25,7 @@
 | ShellCheck / shfmt / Bats / ShellSpec | 静态分析 + 格式化 + 快速独立的 Bats 测试进 CI；stdout 只放数据，stderr 放诊断 | — |
 | setuptools `data-files` / `importlib.resources` / console_scripts | 把 `.sh` 作为包数据放进 wheel；暴露一个很小的 Python CLI 做路径定位 | 指望 `pip install` 自动把任意 `.sh` 放上 PATH |
 
-关键打包认知：通过 PyPI 分发的 shell 库**运行时并不需要 Python**——CLI 只在安装/引导阶段用。项目在自己的 Python 环境里 pin `darwin-shell==0.1.0`，然后 source 解析出的绝对路径即可。`darwin-fetch` 所在容器本来就有 Python，等于零成本。
+关键打包认知：通过 PyPI 分发的 shell 库**运行时并不需要 Python**——CLI 只在安装/引导阶段用。项目在自己的 Python 环境里 pin `darwin-shell==0.2.0`，然后 source 解析出的绝对路径即可。`darwin-fetch` 所在容器本来就有 Python，等于零成本。
 
 ## 3. 边界
 
@@ -195,7 +195,7 @@ src/darwin_shell/
 
 ```bash
 # 与其他 darwin 库一起 pin
-pip install 'darwin-shell==0.1.0'
+pip install 'darwin-shell==0.2.0'
 
 # 查路径 / 验环境
 darwin-sh version

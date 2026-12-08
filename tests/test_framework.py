@@ -139,3 +139,31 @@ def test_source_files_use_lf_line_endings() -> None:
             offenders.append(path.relative_to(root).as_posix())
 
     assert not offenders, f"CRLF found in: {', '.join(offenders)}"
+
+
+def test_release_version_is_synced() -> None:
+    """pyproject, Python metadata and the shell bootstrap must agree.
+
+    0.2.0 was prepared with `bootstrap.sh` still advertising 0.1.0, so
+    `darwin-sh version` and `DARWIN_SH_VERSION` disagreed. Catch that before a
+    release tag instead of after upload.
+    """
+    import re
+
+    from darwin_shell import __version__
+
+    root = Path(__file__).resolve().parents[1]
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.M)
+    assert match is not None, "pyproject.toml has no project version"
+    packaged = match.group(1)
+    assert __version__ == packaged, f"__version__={__version__} != pyproject={packaged}"
+
+    bootstrap = (lib_dir() / "bootstrap.sh").read_text(encoding="utf-8")
+    match = re.search(
+        r'^DARWIN_SH_VERSION="\$\{DARWIN_SH_VERSION:-([^"]+)\}"', bootstrap, re.M
+    )
+    assert match is not None, "bootstrap.sh has no DARWIN_SH_VERSION default"
+    assert match.group(1) == packaged, (
+        f"bootstrap={match.group(1)} != pyproject={packaged}"
+    )
